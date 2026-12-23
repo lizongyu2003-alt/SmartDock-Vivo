@@ -2198,6 +2198,14 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
             override fun onSwipe(direction: Direction): Boolean {
                 if (direction == Direction.DOWN) {
                     if (appMenuVisible) hideAppMenu() else unpinDock()
+                } else if (direction == Direction.UP) {
+                    // Bring back an auto-hidden/unpinned dock when swiping up from the
+                    // bottom activation strip. Without this branch the dock could be
+                    // hidden but never restored by gesture.
+                    if (!isPinned && (dockLayout.isGone || dock!!.visibility != View.VISIBLE)) {
+                        dock!!.visibility = View.VISIBLE
+                        if (sharedPreferences.getBoolean("auto_pin", true)) pinDock() else showDock()
+                    }
                 } else if (direction == Direction.LEFT) {
                     performGlobalAction(GLOBAL_ACTION_BACK)
                 }

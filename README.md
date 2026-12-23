@@ -69,6 +69,9 @@ desktop-experience project built on top of the Smart Dock idea.
   `max_running_apps_landscape` to `0`. Only icons you pin with
   **长按应用 → 添加到… → Dock** appear in the dock, and long-press on a pinned
   icon offers unpin/move.
+- After hiding the dock (pin button / swipe down), swipe up from the bottom
+  activation strip to bring it back. With `auto_pin` enabled (default) it is
+  pinned again; otherwise it is shown in the unpinned state.
 - Existing installations are migrated once via the `vivo_clean_dock_v1`
   preference.
 
