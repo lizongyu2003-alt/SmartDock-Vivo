@@ -218,6 +218,21 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
     private lateinit var connectivityManager: ConnectivityManager
     private var notificationLayout: NotificationLayout? = null
     private lateinit var statusArea: LinearLayout
+    private var keyguardReceiverRegistered = false
+    private val keyguardReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> applyKeyguardVisibility(true)
+                Intent.ACTION_SCREEN_ON -> {
+                    dockHandler.postDelayed({ applyKeyguardVisibility(keyguardManager.isKeyguardLocked) }, 150)
+                    dockHandler.postDelayed({ applyKeyguardVisibility(keyguardManager.isKeyguardLocked) }, 900)
+                }
+                Intent.ACTION_USER_PRESENT -> {
+                    dockHandler.postDelayed({ applyKeyguardVisibility(keyguardManager.isKeyguardLocked) }, 100)
+                }
+            }
+        }
+    }
     override fun onCreate() {
         super.onCreate()
         db = DBHelper(this)
@@ -391,6 +406,21 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
 
         bindNotificationService()
 
+        if (!keyguardReceiverRegistered) {
+            val keyguardFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            ContextCompat.registerReceiver(
+                this,
+                keyguardReceiver,
+                keyguardFilter,
+                ContextCompat.RECEIVER_EXPORTED
+            )
+            keyguardReceiverRegistered = true
+        }
+
         //Play startup sound
         DeviceUtils.playEventSound(this, "startup_sound")
 
@@ -399,6 +429,7 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
             pinDock()
         else
             Toast.makeText(context, R.string.start_message, Toast.LENGTH_LONG).show()
+        applyKeyguardVisibility(keyguardManager.isKeyguardLocked)
 
     }
 
@@ -806,6 +837,45 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         if (isPinned) return
         dock!!.visibility = View.VISIBLE
         if (sharedPreferences.getBoolean("auto_pin", true)) pinDock() else showDock()
+    }
+
+    private fun applyKeyguardVisibility(locked: Boolean = keyguardManager.isKeyguardLocked) {
+        if (dock == null) return
+        hiddenDockTouchTracking = false
+        if (locked) {
+            dockHandler.removeCallbacksAndMessages(null)
+            dock?.visibility = View.GONE
+            dockHandle?.visibility = View.GONE
+            if (appMenuVisible) runCatching { hideAppMenu() }
+            if (quickSettingsPanelVisible) runCatching { hideQuickSettingsPanel() }
+            return
+        }
+        val method = sharedPreferences.getString("activation_method", "swipe")
+        if (isPinned) {
+            dock!!.visibility = View.VISIBLE
+            dockHandle?.visibility = View.GONE
+            if (dockLayout.isGone) {
+                showDock()
+            } else if (dockLayoutParams.height != dockHeight) {
+                dockLayoutParams.height = dockHeight
+                windowManager.updateViewLayout(dock, dockLayoutParams)
+            }
+        } else if (method == "handle") {
+            dock!!.visibility = View.GONE
+            dockHandle?.visibility = View.VISIBLE
+        } else {
+            // Unpinned swipe mode: either restore the shown dock or the invisible
+            // bottom activation strip, never the full dock over the lock screen.
+            dock!!.visibility = View.VISIBLE
+            dockHandle?.visibility = View.GONE
+            if (dockLayout.isGone) {
+                dockLayoutParams.height = activationAreaHeightPx()
+            } else {
+                dockLayoutParams.height = dockHeight
+                dockLayout.visibility = View.VISIBLE
+            }
+            windowManager.updateViewLayout(dock, dockLayoutParams)
+        }
     }
 
     private fun showDock() {
@@ -2225,6 +2295,10 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
             unregisterReceiver(soundEventsReceiver)
         if (::displayListener.isInitialized && ::displayManager.isInitialized)
             displayManager.unregisterDisplayListener(displayListener)
+        if (keyguardReceiverRegistered) {
+            runCatching { unregisterReceiver(keyguardReceiver) }
+            keyguardReceiverRegistered = false
+        }
         connectivityManager.unregisterNetworkCallback(wifiNetworkCallback)
         removeAllViews()
         unbindService(notificationServiceConnection)

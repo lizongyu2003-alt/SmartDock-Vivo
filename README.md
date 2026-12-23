@@ -75,6 +75,9 @@ desktop-experience project built on top of the Smart Dock idea.
   The touch strip is kept at least 32dp tall even if a smaller value was saved,
   a slow drag upwards works as well as a fling, and a simple tap on the strip
   also brings the dock back.
+- On screen off / lock screen, the dock, handle, app menu and quick settings
+  overlays are hidden; they return automatically after unlock according to the
+  pinned/handle/swipe state.
 - Existing installations are migrated once via the `vivo_clean_dock_v1`
   preference.
 
