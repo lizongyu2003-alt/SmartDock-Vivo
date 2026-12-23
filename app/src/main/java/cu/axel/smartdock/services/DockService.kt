@@ -1698,6 +1698,40 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         startActivity(Intent(Settings.Panel.ACTION_WIFI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    private fun isAutoBrightnessOn(): Boolean =
+        DeviceUtils.getSystemSetting(
+            this,
+            Settings.System.SCREEN_BRIGHTNESS_MODE,
+            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL.toString()
+        ).toIntOrNull() == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+
+    private fun updateBrightnessIcon(button: ImageView, auto: Boolean, animate: Boolean) {
+        button.setImageResource(if (auto) R.drawable.ic_brightness_auto else R.drawable.ic_brightness)
+        // Let the vector's own colors through: manual is white, auto is an amber
+        // sun plus a dark "A" badge. A color filter would also tint the A badge.
+        button.clearColorFilter()
+        button.animate().cancel()
+        button.rotation = 0f
+        button.scaleX = 1f
+        button.scaleY = 1f
+        if (animate) {
+            button.animate()
+                .rotationBy(360f)
+                .scaleX(1.18f)
+                .scaleY(1.18f)
+                .setDuration(450)
+                .withEndAction {
+                    button.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .rotation(0f)
+                        .setDuration(160)
+                        .start()
+                }
+                .start()
+        }
+    }
+
     private fun toggleQuickSettingsPanel(selectedTab: Int = 0) {
         if (!quickSettingsPanelVisible)
             showQuickSettingsPanel(selectedTab)
@@ -1748,6 +1782,7 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         val volumeSeekbar = quickSettingsPanel!!.findViewById<SeekBar>(R.id.volume_seekbar)
         val brightnessButton = quickSettingsPanel!!.findViewById<ImageView>(R.id.brightness_btn)
         val brightnessSeekbar = quickSettingsPanel!!.findViewById<SeekBar>(R.id.brightness_seekbar)
+        var autoMode = isAutoBrightnessOn()
         brightnessSeekbar.max = 255
         brightnessSeekbar.progress =
             DeviceUtils.getSystemSetting(this, Settings.System.SCREEN_BRIGHTNESS, "128")
@@ -1771,7 +1806,12 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
                         Settings.System.SCREEN_BRIGHTNESS,
                         p1.coerceIn(0, 255).toString()
                     )
-                    if (!ok) showSettingsPermissionDialog()
+                    if (!ok) {
+                        showSettingsPermissionDialog()
+                    } else if (autoMode) {
+                        autoMode = false
+                        updateBrightnessIcon(brightnessButton, false, p2)
+                    }
                 } else
                     showSettingsPermissionDialog()
             }
@@ -1786,19 +1826,20 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         })
         brightnessButton.setOnClickListener {
             if (DeviceUtils.canWriteSettings(this@DockService)) {
-                val mode = DeviceUtils.getSystemSetting(
+                val ok = DeviceUtils.putSystemSetting(
                     this@DockService,
                     Settings.System.SCREEN_BRIGHTNESS_MODE,
-                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL.toString()
-                ).toIntOrNull() ?: Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
-                val newMode = if (mode == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC)
-                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
-                else Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
-                DeviceUtils.putSystemSetting(
-                    this@DockService,
-                    Settings.System.SCREEN_BRIGHTNESS_MODE,
-                    newMode.toString()
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC.toString()
                 )
+                if (ok) {
+                    autoMode = true
+                    updateBrightnessIcon(brightnessButton, true, true)
+                    Toast.makeText(
+                        this@DockService,
+                        getString(R.string.auto_brightness_on),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else showSettingsPermissionDialog()
             } else showSettingsPermissionDialog()
         }
         volumeSeekbar.max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
@@ -1876,6 +1917,7 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         ColorUtils.applySecondaryColor(context, sharedPreferences, wifiTile)
         ColorUtils.applySecondaryColor(context, sharedPreferences, bluetoothTile)
         ColorUtils.applySecondaryColor(context, sharedPreferences, brightnessButton)
+        updateBrightnessIcon(brightnessButton, autoMode, false)
         ColorUtils.applySecondaryColor(context, sharedPreferences, notificationsBtn)
         ColorUtils.applySecondaryColor(context, sharedPreferences, orientationBtn)
         ColorUtils.applySecondaryColor(context, sharedPreferences, touchModeBtn)

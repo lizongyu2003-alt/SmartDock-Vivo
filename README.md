@@ -107,6 +107,9 @@ dock remains visible while Settings / Bluetooth settings are open.
   `shared_prefs/launcher_widgets.xml` and `launcher_geometry.xml`.
 - Normal mode still forwards taps and swipes to the real widget (weather, media
   controls and hotspot widgets stay interactive).
+- Quick settings brightness: dragging the slider switches to manual brightness
+  (0–255). Tapping the sun icon enables automatic brightness, swaps to an amber
+  sun-with-A icon and plays a rotate/pulse animation.
 
 ### 6. Desktop edit mode
 
