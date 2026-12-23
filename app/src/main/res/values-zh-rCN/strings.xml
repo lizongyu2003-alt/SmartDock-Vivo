@@ -85,6 +85,11 @@
     <string name="resize_widget">调整大小</string>
     <string name="edit_mode_hint">调整模式：拖动移动位置，拖右下角调整大小</string>
     <string name="auto_brightness_on">已开启自动亮度</string>
+    <string name="volume_panel_title">音量</string>
+    <string name="stream_media">媒体</string>
+    <string name="stream_ring">铃声</string>
+    <string name="stream_alarm">闹钟</string>
+    <string name="stream_call">通话</string>
     <string name="remember_launch_mode_title">记住启动模式</string>
     <string name="remember_launch_mode_summary">记住每个应用使用的最后启动模式</string>
     <string name="launch_games_fullscreen_title">全屏启动游戏</string>

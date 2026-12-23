@@ -113,6 +113,11 @@ dock remains visible while Settings / Bluetooth settings are open.
 - Quick settings brightness: dragging the slider switches to manual brightness
   (0–255). Tapping the sun icon enables automatic brightness, swaps to an amber
   sun-with-A icon and plays a rotate/pulse animation.
+- Quick settings volume: tapping the music-note icon opens a secondary volume
+  panel with four independent vertical sliders — Media, Ringtone, Alarm and
+  Call — mapped to `STREAM_MUSIC`, `STREAM_RING`, `STREAM_ALARM` and
+  `STREAM_VOICE_CALL`. Tap outside, the close button, or reopen quick settings
+  to dismiss it. The panel is also hidden automatically when the screen locks.
 
 ### 6. Desktop edit mode
 

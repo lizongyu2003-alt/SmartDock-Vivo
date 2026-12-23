@@ -85,6 +85,11 @@
     <string name="resize_widget">Resize</string>
     <string name="edit_mode_hint">Edit mode: drag to move, drag the corner to resize</string>
     <string name="auto_brightness_on">Auto brightness on</string>
+    <string name="volume_panel_title">Volume</string>
+    <string name="stream_media">Media</string>
+    <string name="stream_ring">Ringtone</string>
+    <string name="stream_alarm">Alarm</string>
+    <string name="stream_call">Call</string>
     <string name="remember_launch_mode_title">Remember launch mode</string>
     <string name="remember_launch_mode_summary">Remember last launch mode used for every app</string>
     <string name="launch_games_fullscreen_title">Launch games in full screen</string>

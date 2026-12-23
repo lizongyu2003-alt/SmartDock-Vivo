@@ -175,6 +175,7 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
     private lateinit var searchLayout: LinearLayout
     private var powerMenu: LinearLayout? = null
     private var quickSettingsPanel: LinearLayout? = null
+    private var volumePanel: LinearLayout? = null
     private lateinit var searchEntry: LinearLayout
     private lateinit var dockLayout: RelativeLayout
     private lateinit var windowManager: WindowManager
@@ -185,6 +186,7 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
     private var hiddenDockTouchDownY = 0f
     private var hiddenDockTouchTracking = false
     private var quickSettingsPanelVisible = false
+    private var volumePanelVisible = false
     private var systemApp = false
     private var preferSecondaryDisplay = false
     private lateinit var dockLayoutParams: WindowManager.LayoutParams
@@ -848,6 +850,7 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
             dockHandle?.visibility = View.GONE
             if (appMenuVisible) runCatching { hideAppMenu() }
             if (quickSettingsPanelVisible) runCatching { hideQuickSettingsPanel() }
+            hideVolumePanel()
             return
         }
         val method = sharedPreferences.getString("activation_method", "swipe")
@@ -1810,6 +1813,7 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
     }
 
     private fun hideQuickSettingsPanel() {
+        hideVolumePanel()
         windowManager.removeView(quickSettingsPanel)
         quickSettingsPanelVisible = false
         quickSettingsPanel = null
@@ -1818,8 +1822,70 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         bluetoothButton = null
     }
 
+    private fun hideVolumePanel() {
+        if (!volumePanelVisible || volumePanel == null) return
+        runCatching { windowManager.removeView(volumePanel) }
+        volumePanel = null
+        volumePanelVisible = false
+    }
+
+    private fun bindVolumeStream(audioManager: AudioManager, viewId: Int, stream: Int) {
+        val seekBar = volumePanel?.findViewById<SeekBar>(viewId) ?: return
+        val min = audioManager.getStreamMinVolume(stream).coerceAtLeast(0)
+        val max = audioManager.getStreamMaxVolume(stream).coerceAtLeast(min + 1)
+        seekBar.min = min
+        seekBar.max = max
+        seekBar.progress = audioManager.getStreamVolume(stream).coerceIn(min, max)
+        seekBar.setOnSeekBarChangeListener(object : OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    runCatching {
+                        audioManager.setStreamVolume(stream, progress.coerceIn(min, max), 0)
+                    }
+                }
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+    }
+
+    @SuppressLint("ClickableViewAccessibility", "MissingPermission")
+    private fun showVolumePanel() {
+        if (volumePanelVisible) return
+        hideVolumePanel()
+        val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
+        val layoutParams = Utils.makeWindowParams(
+            Utils.dpToPx(context, 308),
+            Utils.dpToPx(context, 310),
+            context,
+            preferSecondaryDisplay
+        )
+        layoutParams.flags =
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        layoutParams.y = Utils.dpToPx(context, 2) + dockHeight
+        layoutParams.x = Utils.dpToPx(context, 2)
+        layoutParams.gravity = Gravity.BOTTOM or Gravity.END
+        volumePanel = LayoutInflater.from(ContextThemeWrapper(context, R.style.AppTheme_Dock))
+            .inflate(R.layout.volume_panel, null) as LinearLayout
+        ColorUtils.applyMainColor(context, sharedPreferences, volumePanel!!)
+        volumePanel!!.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_OUTSIDE) hideVolumePanel()
+            false
+        }
+        volumePanel!!.findViewById<TextView>(R.id.volume_panel_close)
+            .setOnClickListener { hideVolumePanel() }
+        bindVolumeStream(audioManager, R.id.volume_media_seekbar, AudioManager.STREAM_MUSIC)
+        bindVolumeStream(audioManager, R.id.volume_ring_seekbar, AudioManager.STREAM_RING)
+        bindVolumeStream(audioManager, R.id.volume_alarm_seekbar, AudioManager.STREAM_ALARM)
+        bindVolumeStream(audioManager, R.id.volume_call_seekbar, AudioManager.STREAM_VOICE_CALL)
+        windowManager.addView(volumePanel, layoutParams)
+        volumePanelVisible = true
+    }
+
     @SuppressLint("ClickableViewAccessibility", "MissingPermission")
     private fun showQuickSettingsPanel(selectedTab: Int = 0) {
+        hideVolumePanel()
         val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
         val layoutParams = Utils.makeWindowParams(
             Utils.dpToPx(context, 400), Utils.dpToPx(context, 305), context,
@@ -1922,6 +1988,10 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
             override fun onStartTrackingTouch(p1: SeekBar) {}
             override fun onStopTrackingTouch(p1: SeekBar) {}
         })
+        volumeButton.setOnClickListener {
+            hideQuickSettingsPanel()
+            showVolumePanel()
+        }
 
         tabLayout.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
             override fun onTabSelected(p0: TabLayout.Tab?) {
@@ -2299,6 +2369,7 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
             runCatching { unregisterReceiver(keyguardReceiver) }
             keyguardReceiverRegistered = false
         }
+        runCatching { hideVolumePanel() }
         connectivityManager.unregisterNetworkCallback(wifiNetworkCallback)
         removeAllViews()
         unbindService(notificationServiceConnection)
