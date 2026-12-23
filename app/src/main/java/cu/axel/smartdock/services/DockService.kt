@@ -182,6 +182,8 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
     private var appMenuVisible = false
     private var powerMenuVisible = false
     private var isPinned = false
+    private var hiddenDockTouchDownY = 0f
+    private var hiddenDockTouchTracking = false
     private var quickSettingsPanelVisible = false
     private var systemApp = false
     private var preferSecondaryDisplay = false
@@ -792,6 +794,20 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         if (isPinned) unpinDock() else pinDock()
     }
 
+    private fun activationAreaHeightPx(): Int {
+        val configured = sharedPreferences.getString("dock_activation_area", "10")
+            ?.toIntOrNull() ?: 10
+        // A 1-5dp strip is too easy for a finger gesture to miss and sits inside
+        // the system gesture area. Keep a finger-sized invisible strip while hidden.
+        return Utils.dpToPx(context, configured.coerceAtLeast(32))
+    }
+
+    private fun restoreHiddenDock() {
+        if (isPinned) return
+        dock!!.visibility = View.VISIBLE
+        if (sharedPreferences.getBoolean("auto_pin", true)) pinDock() else showDock()
+    }
+
     private fun showDock() {
         //Hack to hide the dock on the lockscreen at boot
         dock!!.isVisible = !keyguardManager.isKeyguardLocked
@@ -835,9 +851,7 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
                         val activationMethod =
                             sharedPreferences.getString("activation_method", "swipe")!!
                         if (activationMethod == "swipe") {
-                            val height =
-                                sharedPreferences.getString("dock_activation_area", "10")!!.toInt()
-                            dockLayoutParams.height = Utils.dpToPx(context, height)
+                            dockLayoutParams.height = activationAreaHeightPx()
                             windowManager.updateViewLayout(dock, dockLayoutParams)
                         } else {
                             dock!!.visibility = View.GONE
@@ -1473,8 +1487,7 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
 
     private fun updateDockTrigger() {
         if (!isPinned) {
-            val height = sharedPreferences.getString("dock_activation_area", "10")!!.toInt()
-            dockLayoutParams.height = Utils.dpToPx(context, height)
+            dockLayoutParams.height = activationAreaHeightPx()
             windowManager.updateViewLayout(dock, dockLayoutParams)
         }
     }
@@ -1735,21 +1748,30 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         val volumeSeekbar = quickSettingsPanel!!.findViewById<SeekBar>(R.id.volume_seekbar)
         val brightnessButton = quickSettingsPanel!!.findViewById<ImageView>(R.id.brightness_btn)
         val brightnessSeekbar = quickSettingsPanel!!.findViewById<SeekBar>(R.id.brightness_seekbar)
+        brightnessSeekbar.max = 255
         brightnessSeekbar.progress =
-            DeviceUtils.getSystemSetting(this, Settings.System.SCREEN_BRIGHTNESS, "0").toInt()
-        val canWriteSettings = DeviceUtils.canWriteSettings(this)
+            DeviceUtils.getSystemSetting(this, Settings.System.SCREEN_BRIGHTNESS, "128")
+                .toIntOrNull()?.coerceIn(0, 255) ?: 128
         brightnessSeekbar.setOnSeekBarChangeListener(object : OnSeekBarChangeListener {
             override fun onProgressChanged(
                 p0: SeekBar?,
                 p1: Int,
                 p2: Boolean
             ) {
-                if (canWriteSettings) {
+                if (DeviceUtils.canWriteSettings(this@DockService)) {
+                    // Screen brightness is ignored while automatic brightness is active,
+                    // and the SeekBar range must match Android's 0..255 brightness scale.
                     DeviceUtils.putSystemSetting(
                         this@DockService,
-                        Settings.System.SCREEN_BRIGHTNESS,
-                        p1.toString()
+                        Settings.System.SCREEN_BRIGHTNESS_MODE,
+                        Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL.toString()
                     )
+                    val ok = DeviceUtils.putSystemSetting(
+                        this@DockService,
+                        Settings.System.SCREEN_BRIGHTNESS,
+                        p1.coerceIn(0, 255).toString()
+                    )
+                    if (!ok) showSettingsPermissionDialog()
                 } else
                     showSettingsPermissionDialog()
             }
@@ -1762,6 +1784,23 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
 
             }
         })
+        brightnessButton.setOnClickListener {
+            if (DeviceUtils.canWriteSettings(this@DockService)) {
+                val mode = DeviceUtils.getSystemSetting(
+                    this@DockService,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL.toString()
+                ).toIntOrNull() ?: Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                val newMode = if (mode == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC)
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                else Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+                DeviceUtils.putSystemSetting(
+                    this@DockService,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE,
+                    newMode.toString()
+                )
+            } else showSettingsPermissionDialog()
+        }
         volumeSeekbar.max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         volumeSeekbar.progress = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
         volumeSeekbar.setOnSeekBarChangeListener(object : OnSeekBarChangeListener {
@@ -2105,6 +2144,28 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
     }
 
     override fun onTouch(view: View, motionEvent: MotionEvent): Boolean {
+        if (!isPinned && (dockLayout.isGone || dock!!.visibility != View.VISIBLE)) {
+            when (motionEvent.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    hiddenDockTouchDownY = motionEvent.rawY
+                    hiddenDockTouchTracking = true
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (hiddenDockTouchTracking &&
+                        hiddenDockTouchDownY - motionEvent.rawY > Utils.dpToPx(context, 12)
+                    ) {
+                        hiddenDockTouchTracking = false
+                        restoreHiddenDock()
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    hiddenDockTouchTracking = false
+                    return true
+                }
+            }
+        }
         gestureDetector.onTouchEvent(motionEvent)
         return false
     }
@@ -2199,13 +2260,8 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
                 if (direction == Direction.DOWN) {
                     if (appMenuVisible) hideAppMenu() else unpinDock()
                 } else if (direction == Direction.UP) {
-                    // Bring back an auto-hidden/unpinned dock when swiping up from the
-                    // bottom activation strip. Without this branch the dock could be
-                    // hidden but never restored by gesture.
-                    if (!isPinned && (dockLayout.isGone || dock!!.visibility != View.VISIBLE)) {
-                        dock!!.visibility = View.VISIBLE
-                        if (sharedPreferences.getBoolean("auto_pin", true)) pinDock() else showDock()
-                    }
+                    if (!isPinned && (dockLayout.isGone || dock!!.visibility != View.VISIBLE))
+                        restoreHiddenDock()
                 } else if (direction == Direction.LEFT) {
                     performGlobalAction(GLOBAL_ACTION_BACK)
                 }

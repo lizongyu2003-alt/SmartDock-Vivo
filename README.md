@@ -72,6 +72,8 @@ desktop-experience project built on top of the Smart Dock idea.
 - After hiding the dock (pin button / swipe down), swipe up from the bottom
   activation strip to bring it back. With `auto_pin` enabled (default) it is
   pinned again; otherwise it is shown in the unpinned state.
+  The touch strip is kept at least 32dp tall even if a smaller value was saved,
+  and a slow drag upwards works as well as a fling.
 - Existing installations are migrated once via the `vivo_clean_dock_v1`
   preference.
 
@@ -189,6 +191,9 @@ adb shell pm grant cu.axel.smartdock.vivo android.permission.WRITE_SECURE_SETTIN
 
 # Recent/usage information used by Smart Dock's app menu
 adb shell appops set cu.axel.smartdock.vivo GET_USAGE_STATS allow
+
+# Required for changing screen brightness from the quick settings panel
+adb shell appops set cu.axel.smartdock.vivo android:write_settings allow
 
 # Accessibility service (or enable it manually in Settings → Accessibility)
 adb shell settings put secure enabled_accessibility_services cu.axel.smartdock.vivo/cu.axel.smartdock.services.DockService
