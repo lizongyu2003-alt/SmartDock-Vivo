@@ -73,7 +73,8 @@ desktop-experience project built on top of the Smart Dock idea.
   activation strip to bring it back. With `auto_pin` enabled (default) it is
   pinned again; otherwise it is shown in the unpinned state.
   The touch strip is kept at least 32dp tall even if a smaller value was saved,
-  and a slow drag upwards works as well as a fling.
+  a slow drag upwards works as well as a fling, and a simple tap on the strip
+  also brings the dock back.
 - Existing installations are migrated once via the `vivo_clean_dock_v1`
   preference.
 

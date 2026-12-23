@@ -2161,7 +2161,11 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
                     return true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val wasTracking = hiddenDockTouchTracking
                     hiddenDockTouchTracking = false
+                    // A tap on the hidden trigger strip (or a gesture that the system
+                    // turns into CANCEL) should still bring the dock back.
+                    if (wasTracking) restoreHiddenDock()
                     return true
                 }
             }
