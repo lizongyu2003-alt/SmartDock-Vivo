@@ -3,6 +3,7 @@ package cu.axel.smartdock.utils
 import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.app.Notification
+import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
@@ -222,16 +223,46 @@ object AppUtils {
         val ignoredApps =
             listOf<String>(context.packageName, getCurrentLauncher(context.packageManager))
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        val start = System.currentTimeMillis() - SystemClock.elapsedRealtime()
-        val usageStats = usm.queryUsageStats(
-            UsageStatsManager.INTERVAL_BEST, start, System.currentTimeMillis()
-        ).sortedWith(compareByDescending { it.lastTimeUsed })
-            .filterNot { ignoredApps.contains(it.packageName) }
+        val now = System.currentTimeMillis()
+        val start = now - SystemClock.elapsedRealtime()
+        // queryEvents reflects ACTIVITY_RESUMED immediately (real-time multi-tasking),
+        // whereas INTERVAL_BEST usage buckets can lag behind the current foreground app.
+        val latestResume = HashMap<String, Long>()
+        try {
+            val events = usm.queryEvents(start, now)
+            val event = UsageEvents.Event()
+            while (events.hasNextEvent()) {
+                events.getNextEvent(event)
+                if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED &&
+                    !ignoredApps.contains(event.packageName)
+                ) {
+                    val previous = latestResume[event.packageName]
+                    if (previous == null || event.timeStamp > previous) {
+                        latestResume[event.packageName] = event.timeStamp
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        if (latestResume.isEmpty()) {
+            try {
+                usm.queryUsageStats(UsageStatsManager.INTERVAL_BEST, start, now)
+                    .filterNot { ignoredApps.contains(it.packageName) }
+                    .forEach { stat ->
+                        val previous = latestResume[stat.packageName]
+                        if (previous == null || stat.lastTimeUsed > previous) {
+                            latestResume[stat.packageName] = stat.lastTimeUsed
+                        }
+                    }
+            } catch (_: Exception) {
+            }
+        }
+        val ordered = latestResume.entries.sortedByDescending { it.value }
         val appTasks = ArrayList<AppTask>()
-        if (usageStats.isNotEmpty())
-            currentApp = usageStats[0].packageName
-        for (stat in usageStats) {
-            val app = stat.packageName
+        if (ordered.isNotEmpty())
+            currentApp = ordered[0].key
+        for (entry in ordered) {
+            val app = entry.key
             try {
                 if (isLaunchable(context, app)) {
                     appTasks.add(

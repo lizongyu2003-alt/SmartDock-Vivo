@@ -66,9 +66,10 @@ desktop-experience project built on top of the Smart Dock idea.
   were not pinned, so long-press only offered "pin" and there was no way to
   unpin them.
 - Smart Dock Vivo defaults `max_running_apps` and
-  `max_running_apps_landscape` to `0`. Only icons you pin with
-  **长按应用 → 添加到… → Dock** appear in the dock, and long-press on a pinned
-  icon offers unpin/move.
+  `max_running_apps_landscape` to `50` (migration `vivo_running_tasks_v2`), and
+  refreshes running/recent task icons every 1.5 seconds plus on window changes.
+  Pinned icons can be added with **长按应用 → 添加到… → Dock**; long-press a
+  running app icon to unpin/move or **结束运行**.
 - After hiding the dock (pin button / swipe down), swipe up from the bottom
   activation strip to bring it back. With `auto_pin` enabled (default) it is
   pinned again; otherwise it is shown in the unpinned state.
@@ -90,6 +91,11 @@ desktop-experience project built on top of the Smart Dock idea.
   update.
 - `am force-stop` clears the service; when the default HOME app is launched again
   its `onCreate` restores the service and all overlay windows.
+- The notification center needs Notification Listener access. Grant it once via
+  `adb shell cmd notification allow_listener
+  cu.axel.smartdock.vivo/cu.axel.smartdock.services.NotificationService` or
+  Settings → Notification access → Smart Dock Vivo; the center then mirrors active
+  system notifications and supports dismiss / clear all.
 - Does **not** require Shizuku or root at runtime.
 
 ### 4. Dock stays visible over Settings
@@ -153,6 +159,11 @@ dock remains visible while Settings / Bluetooth settings are open.
   canvas. There is no grid snapping or automatic push-aside; overlap is allowed.
 - Adding a widget with its own configuration screen is supported; re-opening
   that configuration screen for an existing widget is not.
+- **结束运行** uses `killBackgroundProcesses` (and removes the task when Shizuku
+  is available). Without Shizuku/root, Android does not let an ordinary app
+  force-stop a currently visible small window; that window may need its own
+  close button, while background apps and the dock entry are ended/hidden
+  immediately.
 - Tested on an **iQOO Pad5e (OriginOS / Android 16, 2800×1968)**. Other
   vivo/iQOO models may need per-device adjustments.
 - The checked-in build is debug-signed; there is no Play Store or release
@@ -211,6 +222,9 @@ adb shell appops set cu.axel.smartdock.vivo android:write_settings allow
 adb shell settings put secure enabled_accessibility_services cu.axel.smartdock.vivo/cu.axel.smartdock.services.DockService
 adb shell settings put secure accessibility_enabled 1
 
+# Notification listener access (or enable in Settings → Notification access)
+adb shell cmd notification allow_listener cu.axel.smartdock.vivo/cu.axel.smartdock.services.NotificationService
+
 # Set as the default HOME app (optional but recommended; or pick it in Settings)
 adb shell cmd role add-role-holder --user 0 android.app.role.HOME cu.axel.smartdock.vivo
 ```
@@ -238,6 +252,7 @@ bind widgets. Check **始终允许** and tap **创建**.
 | Scale an app icon | In edit mode, drag its bottom-right `◢` handle |
 | Remove widget / unpin app | In edit mode, tap its top-right `✕` |
 | Leave edit mode | Tap **完成** at the top center |
+| End a running app | Long-press its icon in the dock → **结束运行** |
 
 ---
 

@@ -46,6 +46,15 @@ class App : Application() {
                 .putBoolean("vivo_clean_dock_v1", true)
                 .apply()
         }
+        if (!prefs.getBoolean("vivo_running_tasks_v2", false)) {
+            // The clean-dock migration intentionally started with zero running-app
+            // slots; restore them so multitasking apps are visible on the dock.
+            prefs.edit()
+                .putString("max_running_apps", "50")
+                .putString("max_running_apps_landscape", "50")
+                .putBoolean("vivo_running_tasks_v2", true)
+                .apply()
+        }
         KeepAlive.start(this)
     }
 }

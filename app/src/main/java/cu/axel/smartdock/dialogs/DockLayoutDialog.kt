@@ -33,14 +33,14 @@ class DockLayoutDialog(context: Context, asOverlay: Boolean = false) {
                 "max_running_apps", when (which) {
                     0 -> "4"
                     1 -> "10"
-                    else -> "0"
+                    else -> "50"
                 }
             )
             editor.putString(
                 "max_running_apps_landscape", when (which) {
                     0 -> "8"
                     1 -> "10"
-                    else -> "0"
+                    else -> "50"
                 }
             )
             editor.putString("dock_activation_area", if (which == 2) "5" else "25")

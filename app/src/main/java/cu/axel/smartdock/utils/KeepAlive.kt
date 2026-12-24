@@ -26,6 +26,7 @@ object KeepAlive {
     fun start(context: Context) {
         val app = context.applicationContext
         DeviceUtils.restoreAccessibilityServiceIfNeeded(app)
+        DeviceUtils.restoreNotificationListenerIfNeeded(app)
         scheduleNext(app)
     }
 
@@ -61,6 +62,7 @@ class KeepAliveReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val app = context.applicationContext
         DeviceUtils.restoreAccessibilityServiceIfNeeded(app)
+        DeviceUtils.restoreNotificationListenerIfNeeded(app)
         KeepAlive.scheduleNext(app)
     }
 }

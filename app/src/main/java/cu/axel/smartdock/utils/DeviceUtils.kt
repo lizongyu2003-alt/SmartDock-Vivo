@@ -8,7 +8,9 @@ import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
+import android.content.ComponentName
 import android.content.pm.ApplicationInfo
+import android.service.notification.NotificationListenerService
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Rect
@@ -27,6 +29,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.preference.PreferenceManager
 import cu.axel.smartdock.services.DockService
+import cu.axel.smartdock.services.NotificationService
 import cu.axel.smartdock.utils.DeviceUtils
 import rikka.shizuku.Shizuku
 import java.io.BufferedReader
@@ -401,6 +404,32 @@ object DeviceUtils {
             try {
                 Settings.Secure.putInt(context.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
             } catch (_: Exception) {
+            }
+        }
+        return written
+    }
+
+    fun restoreNotificationListenerIfNeeded(context: Context): Boolean {
+        if (!hasWriteSettingsPermission(context)) return false
+        val listenerName =
+            "${context.packageName}/cu.axel.smartdock.services.NotificationService"
+        val enabled = getSecureSetting(context, "enabled_notification_listeners", "")
+        val entries = enabled.split(':').filter { it.isNotEmpty() }
+        var written = false
+        if (!entries.contains(listenerName)) {
+            val newValue = (entries + listenerName).joinToString(":")
+            written = putSecureSetting(context, "enabled_notification_listeners", newValue)
+        }
+        if (written || !NotificationService.isReady()) {
+            // Writing the secure setting alone does not make NotificationManagerService
+            // bind the listener; ask it to attach our NotificationService now.
+            runCatching {
+                NotificationListenerService.requestRebind(
+                    ComponentName(
+                        context.packageName,
+                        "cu.axel.smartdock.services.NotificationService"
+                    )
+                )
             }
         }
         return written

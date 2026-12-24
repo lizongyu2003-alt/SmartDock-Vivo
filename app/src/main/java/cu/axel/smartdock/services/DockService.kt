@@ -9,6 +9,8 @@ import android.app.ActivityManager
 import android.app.KeyguardManager
 import android.app.Notification
 import android.app.PendingIntent.CanceledException
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.ActivityNotFoundException
@@ -185,6 +187,15 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
     private var isPinned = false
     private var hiddenDockTouchDownY = 0f
     private var hiddenDockTouchTracking = false
+    private val forceStoppedAt = HashMap<String, Long>()
+    private val tasksRefreshHandler = Handler(Looper.getMainLooper())
+    private val tasksRefreshRunnable = object : Runnable {
+        override fun run() {
+            if (!isPinned) return
+            updateRunningTasks()
+            tasksRefreshHandler.postDelayed(this, 1500L)
+        }
+    }
     private var quickSettingsPanelVisible = false
     private var volumePanelVisible = false
     private var systemApp = false
@@ -283,8 +294,8 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         super.onServiceConnected()
         Utils.startupTime = System.currentTimeMillis()
         systemApp = AppUtils.isSystemApp(this, packageName)
-        maxApps = sharedPreferences.getString("max_running_apps", "0")!!.toInt()
-        maxAppsLandscape = sharedPreferences.getString("max_running_apps_landscape", "0")!!.toInt()
+        maxApps = sharedPreferences.getString("max_running_apps", "50")!!.toInt()
+        maxAppsLandscape = sharedPreferences.getString("max_running_apps_landscape", "50")!!.toInt()
         preferSecondaryDisplay = sharedPreferences.getBoolean("prefer_last_display", false)
         createViews()
 
@@ -315,6 +326,8 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
                     when (intent.getStringExtra("action")) {
                         NOTIFICATION_SERVICE_CONNECTED -> {
                             bindNotificationService()
+                            updateNotificationCount()
+                            if (quickSettingsPanelVisible) updateNotificationArea()
                         }
                     }
                 }
@@ -467,6 +480,9 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
                 actions.add(Action(R.drawable.ic_snap_top, getString(R.string.snap)))
             }
             actions.add(Action(R.drawable.ic_close, getString(R.string.close)))
+        }
+        if (app.tasks.isNotEmpty()) {
+            actions.add(Action(R.drawable.ic_close, getString(R.string.force_stop)))
         }
         return actions
     }
@@ -903,13 +919,20 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         pinBtn.setImageResource(R.drawable.ic_pin)
         if (dockLayout.isGone)
             showDock()
+        scheduleTasksRefresh()
     }
 
     private fun unpinDock() {
+        tasksRefreshHandler.removeCallbacks(tasksRefreshRunnable)
         pinBtn.setImageResource(R.drawable.ic_unpin)
         isPinned = false
         if (dockLayout.isVisible)
             hideDock(500)
+    }
+
+    private fun scheduleTasksRefresh() {
+        tasksRefreshHandler.removeCallbacks(tasksRefreshRunnable)
+        if (isPinned) tasksRefreshHandler.postDelayed(tasksRefreshRunnable, 1500L)
     }
 
     private fun hideDock(delay: Int) {
@@ -985,6 +1008,7 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         newInstance: Boolean = false,
         rememberMode: Boolean = true
     ) {
+        if (packageName != null) forceStoppedAt.remove(packageName)
         var launchMode = mode
         if (launchMode == null)
             launchMode = getDefaultLaunchMode(packageName)
@@ -1313,6 +1337,9 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
                 } else if (action.text == getString(R.string.close)) {
                     activityManagerWrapper?.removeTask(app.tasks[0].id)
                     windowManager.removeView(view)
+                } else if (action.text == getString(R.string.force_stop)) {
+                    forceStopApp(app)
+                    windowManager.removeView(view)
                 } else if (action.text.isBlank()) {
                     actionsLv.adapter = AppActionsAdapter(context, getDockAppActions(app))
                 }
@@ -1533,9 +1560,9 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         } else if (preference == "round_dock")
             updateDockShape()
         else if (preference.startsWith("max_running_apps")) {
-            maxApps = sharedPreferences.getString("max_running_apps", "10")!!.toInt()
+            maxApps = sharedPreferences.getString("max_running_apps", "50")!!.toInt()
             maxAppsLandscape =
-                sharedPreferences.getString("max_running_apps_landscape", "10")!!.toInt()
+                sharedPreferences.getString("max_running_apps_landscape", "50")!!.toInt()
             updateRunningTasks()
         } else if (preference == "activation_method") {
             updateActivationMethod()
@@ -1606,6 +1633,42 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         pinnedApps = AppUtils.getPinnedApps(context, AppUtils.DOCK_PINNED_LIST)
     }
 
+    private fun pruneForceStopped() {
+        if (forceStoppedAt.isEmpty()) return
+        try {
+            val usm = getSystemService(USAGE_STATS_SERVICE) as UsageStatsManager
+            val oldest = forceStoppedAt.values.minOrNull() ?: return
+            val events = usm.queryEvents(oldest, System.currentTimeMillis())
+            val event = UsageEvents.Event()
+            val resumed = ArrayList<String>()
+            while (events.hasNextEvent()) {
+                events.getNextEvent(event)
+                if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
+                    val stoppedAt = forceStoppedAt[event.packageName]
+                    if (stoppedAt != null && event.timeStamp > stoppedAt) {
+                        resumed.add(event.packageName)
+                    }
+                }
+            }
+            resumed.forEach { forceStoppedAt.remove(it) }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun forceStopApp(app: DockApp) {
+        val pkg = app.packageName
+        forceStoppedAt[pkg] = System.currentTimeMillis()
+        if (activityManagerWrapper != null) {
+            app.tasks.forEach { task ->
+                if (task.id != -1) runCatching { activityManagerWrapper?.removeTask(task.id) }
+            }
+        }
+        runCatching { activityManager.killBackgroundProcesses(pkg) }
+        Toast.makeText(context, getString(R.string.app_stopped, app.name), Toast.LENGTH_SHORT).show()
+        tasks.removeAll { it.packageName == pkg }
+        updateRunningTasks(true)
+    }
+
     private fun updateRunningTasks(recreateAdapter: Boolean = false) {
         val now = System.currentTimeMillis()
         if (now - lastUpdate < 500 && !recreateAdapter)
@@ -1624,16 +1687,18 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         //TODO: Don't do anything if tasks has not changed
         val nApps =
             if (orientation == Configuration.ORIENTATION_PORTRAIT) maxApps else maxAppsLandscape
+        pruneForceStopped()
         if (systemApp || DeviceUtils.hasShizukuPermission()) {
-            if (systemApp)
-                tasks = AppUtils.getRunningTasks(activityManager, null, packageManager, nApps)
-            else if (DeviceUtils.hasShizukuPermission())
-                tasks = AppUtils.getRunningTasks(
+            val rawTasks = if (systemApp)
+                AppUtils.getRunningTasks(activityManager, null, packageManager, nApps)
+            else
+                AppUtils.getRunningTasks(
                     activityManager,
                     activityManagerWrapper,
                     packageManager,
                     nApps
                 )
+            tasks = ArrayList(rawTasks.filterNot { forceStoppedAt.containsKey(it.packageName) })
             for (j in 1..tasks.size) {
                 val task = tasks[tasks.size - j]
                 val index = AppUtils.containsTask(apps, task)
@@ -1643,7 +1708,10 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
                     apps.add(DockApp(task))
             }
         } else {
-            tasks = AppUtils.getRecentTasks(context, nApps)
+            tasks = ArrayList(
+                AppUtils.getRecentTasks(context, nApps)
+                    .filterNot { forceStoppedAt.containsKey(it.packageName) }
+            )
             tasks.reversed().forEach { task ->
                 val index = AppUtils.containsTask(apps, task)
                 if (index == -1)
@@ -2370,6 +2438,7 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
             keyguardReceiverRegistered = false
         }
         runCatching { hideVolumePanel() }
+        tasksRefreshHandler.removeCallbacks(tasksRefreshRunnable)
         connectivityManager.unregisterNetworkCallback(wifiNetworkCallback)
         removeAllViews()
         unbindService(notificationServiceConnection)
@@ -2810,6 +2879,8 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
                 }
 
             })
+            updateNotificationCount()
+            if (quickSettingsPanelVisible) updateNotificationArea()
         }
 
         override fun onServiceDisconnected(p0: ComponentName?) {

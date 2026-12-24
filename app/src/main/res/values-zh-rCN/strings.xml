@@ -90,6 +90,8 @@
     <string name="stream_ring">铃声</string>
     <string name="stream_alarm">闹钟</string>
     <string name="stream_call">通话</string>
+    <string name="force_stop">结束运行</string>
+    <string name="app_stopped">%s 已结束运行</string>
     <string name="remember_launch_mode_title">记住启动模式</string>
     <string name="remember_launch_mode_summary">记住每个应用使用的最后启动模式</string>
     <string name="launch_games_fullscreen_title">全屏启动游戏</string>
