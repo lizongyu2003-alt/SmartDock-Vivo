@@ -59,6 +59,7 @@ import android.view.View
 import android.view.View.OnTouchListener
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.Animation
 import android.view.animation.AnimationUtils
@@ -188,6 +189,23 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
     private var hiddenDockTouchDownY = 0f
     private var hiddenDockTouchTracking = false
     private val forceStoppedAt = HashMap<String, Long>()
+    private var pendingStopPkg: String? = null
+    private var pendingStopName: String? = null
+    private var pendingStopStage = 0
+    private var pendingStopAt = 0L
+    private var pendingStopLastAction = 0L
+    private val appDetailsStopHandler = Handler(Looper.getMainLooper())
+    private val appDetailsStopPoller = object : Runnable {
+        override fun run() {
+            if (processPendingAppDetailsStop()) return
+            val startedAt = pendingStopAt
+            if (pendingStopPkg != null && System.currentTimeMillis() - startedAt < 8000) {
+                appDetailsStopHandler.postDelayed(this, 250)
+            } else if (pendingStopPkg != null) {
+                failPendingAppDetailsStop()
+            }
+        }
+    }
     private val tasksRefreshHandler = Handler(Looper.getMainLooper())
     private val tasksRefreshRunnable = object : Runnable {
         override fun run() {
@@ -1657,19 +1675,112 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
 
     private fun forceStopApp(app: DockApp) {
         val pkg = app.packageName
-        forceStoppedAt[pkg] = System.currentTimeMillis()
         if (activityManagerWrapper != null) {
+            forceStoppedAt[pkg] = System.currentTimeMillis()
             app.tasks.forEach { task ->
                 if (task.id != -1) runCatching { activityManagerWrapper?.removeTask(task.id) }
             }
+            runCatching { activityManager.killBackgroundProcesses(pkg) }
+            Toast.makeText(context, getString(R.string.app_stopped, app.name), Toast.LENGTH_SHORT).show()
+            tasks.removeAll { it.packageName == pkg }
+            updateRunningTasks(true)
+            return
         }
-        runCatching { activityManager.killBackgroundProcesses(pkg) }
-        val message = if (activityManagerWrapper != null)
-            getString(R.string.app_stopped, app.name)
-        else getString(R.string.app_stop_background_only, app.name)
-        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-        tasks.removeAll { it.packageName == pkg }
-        updateRunningTasks(true)
+        if (pendingStopPkg != null) return
+        // Use the system app-details Force Stop button (the same control the user
+        // would tap manually) through accessibility automation. This is the only
+        // reliable way for an ordinary app without root/Shizuku to force-stop a
+        // visible vivo freeform window or a running foreground app.
+        pendingStopPkg = pkg
+        pendingStopName = app.name
+        pendingStopStage = 0
+        pendingStopAt = System.currentTimeMillis()
+        pendingStopLastAction = 0L
+        appDetailsStopHandler.removeCallbacks(appDetailsStopPoller)
+        try {
+            val intent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:$pkg")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            startActivity(intent)
+            appDetailsStopHandler.postDelayed(appDetailsStopPoller, 350)
+        } catch (_: Exception) {
+            failPendingAppDetailsStop()
+        }
+    }
+
+    private fun processPendingAppDetailsStop(): Boolean {
+        val pkg = pendingStopPkg ?: return true
+        val now = System.currentTimeMillis()
+        if (now - pendingStopLastAction < 450) return false
+        val root = rootInActiveWindow ?: return false
+        if (pendingStopStage == 0) {
+            val forceStopButton = findClickableAccessibilityNode(
+                root,
+                setOf("强行停止", "结束运行", "Force stop", "FORCE STOP", "Force Stop")
+            )
+            if (forceStopButton != null && forceStopButton.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                pendingStopStage = 1
+                pendingStopLastAction = now
+            }
+            return false
+        }
+        val confirmButton = findClickableAccessibilityNode(
+            root,
+            setOf("确定", "确认", "OK", "Yes", "好")
+        )
+        if (confirmButton != null && confirmButton.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            val name = pendingStopName ?: pkg
+            pendingStopPkg = null
+            pendingStopName = null
+            pendingStopStage = 0
+            appDetailsStopHandler.removeCallbacks(appDetailsStopPoller)
+            forceStoppedAt[pkg] = System.currentTimeMillis()
+            tasks.removeAll { it.packageName == pkg }
+            updateRunningTasks(true)
+            Toast.makeText(context, getString(R.string.app_stopped, name), Toast.LENGTH_SHORT).show()
+            // Leave the system Settings page and return to Smart Dock.
+            dockHandler.postDelayed({
+                performGlobalAction(GLOBAL_ACTION_HOME)
+            }, 450)
+            return true
+        }
+        return false
+    }
+
+    private fun findClickableAccessibilityNode(
+        root: AccessibilityNodeInfo,
+        labels: Set<String>
+    ): AccessibilityNodeInfo? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var visited = 0
+        while (queue.isNotEmpty() && visited < 2000) {
+            val node = queue.removeFirst()
+            visited++
+            val texts = listOfNotNull(node.text?.toString(), node.contentDescription?.toString())
+                .map { it.trim() }
+            if (texts.any { text -> labels.any { label -> text.equals(label, ignoreCase = true) } }) {
+                var candidate: AccessibilityNodeInfo? = node
+                while (candidate != null && !candidate.isClickable) candidate = candidate.parent
+                if (candidate != null) return candidate
+            }
+            for (i in 0 until node.childCount) {
+                val child = node.getChild(i) ?: continue
+                queue.add(child)
+            }
+        }
+        return null
+    }
+
+    private fun failPendingAppDetailsStop() {
+        val name = pendingStopName ?: pendingStopPkg ?: return
+        pendingStopPkg = null
+        pendingStopName = null
+        pendingStopStage = 0
+        appDetailsStopHandler.removeCallbacks(appDetailsStopPoller)
+        Toast.makeText(context, getString(R.string.app_stop_failed, name), Toast.LENGTH_LONG).show()
+        dockHandler.postDelayed({ performGlobalAction(GLOBAL_ACTION_HOME) }, 300)
     }
 
     private fun updateRunningTasks(recreateAdapter: Boolean = false) {
@@ -2442,6 +2553,7 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         }
         runCatching { hideVolumePanel() }
         tasksRefreshHandler.removeCallbacks(tasksRefreshRunnable)
+        appDetailsStopHandler.removeCallbacks(appDetailsStopPoller)
         connectivityManager.unregisterNetworkCallback(wifiNetworkCallback)
         removeAllViews()
         unbindService(notificationServiceConnection)

@@ -93,6 +93,7 @@
     <string name="force_stop">End task</string>
     <string name="app_stopped">%s ended</string>
     <string name="app_stop_background_only">%s: background ended; close a visible small window with its title-bar ×</string>
+    <string name="app_stop_failed">%s: could not end automatically; use Force Stop in App info</string>
     <string name="remember_launch_mode_title">Remember launch mode</string>
     <string name="remember_launch_mode_summary">Remember last launch mode used for every app</string>
     <string name="launch_games_fullscreen_title">Launch games in full screen</string>

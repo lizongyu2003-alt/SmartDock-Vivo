@@ -11,8 +11,8 @@ android {
         applicationId "cu.axel.smartdock.vivo"
         minSdk 30
         targetSdk 36
-        versionCode 1158
-        versionName "1.15.8-vivo"
+        versionCode 1159
+        versionName "1.15.9-vivo"
         signingConfig signingConfigs.debug
     }
 

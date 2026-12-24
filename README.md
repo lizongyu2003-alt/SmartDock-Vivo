@@ -159,11 +159,12 @@ dock remains visible while Settings / Bluetooth settings are open.
   canvas. There is no grid snapping or automatic push-aside; overlap is allowed.
 - Adding a widget with its own configuration screen is supported; re-opening
   that configuration screen for an existing widget is not.
-- **结束运行** uses `killBackgroundProcesses` (and removes the task when Shizuku
-  is available). Without Shizuku/root, Android does not let an ordinary app
-  force-stop a currently visible small window; that window may need its own
-  close button, while background apps and the dock entry are ended/hidden
-  immediately.
+- **结束运行** works like the system Force Stop button in App info. Without
+  Shizuku it opens `ACTION_APPLICATION_DETAILS_SETTINGS` for the package, lets the
+  accessibility service click **强行停止 / Force stop**, then confirms
+  **确定 / OK** and returns Home; this also stops visible vivo freeform windows.
+  With Shizuku it removes the task directly. If the system page never exposes the
+  button within 8 seconds, a failure toast asks you to stop it manually.
 - Tested on an **iQOO Pad5e (OriginOS / Android 16, 2800×1968)**. Other
   vivo/iQOO models may need per-device adjustments.
 - The checked-in build is debug-signed; there is no Play Store or release
