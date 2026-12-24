@@ -1664,7 +1664,10 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
             }
         }
         runCatching { activityManager.killBackgroundProcesses(pkg) }
-        Toast.makeText(context, getString(R.string.app_stopped, app.name), Toast.LENGTH_SHORT).show()
+        val message = if (activityManagerWrapper != null)
+            getString(R.string.app_stopped, app.name)
+        else getString(R.string.app_stop_background_only, app.name)
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         tasks.removeAll { it.packageName == pkg }
         updateRunningTasks(true)
     }

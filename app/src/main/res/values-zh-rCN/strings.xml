@@ -92,6 +92,7 @@
     <string name="stream_call">通话</string>
     <string name="force_stop">结束运行</string>
     <string name="app_stopped">%s 已结束运行</string>
+    <string name="app_stop_background_only">%s：已结束后台进程；可见小窗请点标题栏 × 关闭</string>
     <string name="remember_launch_mode_title">记住启动模式</string>
     <string name="remember_launch_mode_summary">记住每个应用使用的最后启动模式</string>
     <string name="launch_games_fullscreen_title">全屏启动游戏</string>
