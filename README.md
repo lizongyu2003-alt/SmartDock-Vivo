@@ -165,6 +165,9 @@ dock remains visible while Settings / Bluetooth settings are open.
   **确定 / OK** and returns Home; this also stops visible vivo freeform windows.
   With Shizuku it removes the task directly. If the system page never exposes the
   button within 8 seconds, a failure toast asks you to stop it manually.
+  Shizuku is optional: after a reboot when Shizuku is no longer running, the
+  Shizuku path fails its liveness check and the App-info accessibility automation
+  is used instead.
 - Tested on an **iQOO Pad5e (OriginOS / Android 16, 2800×1968)**. Other
   vivo/iQOO models may need per-device adjustments.
 - The checked-in build is debug-signed; there is no Play Store or release

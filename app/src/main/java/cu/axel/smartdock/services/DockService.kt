@@ -1675,16 +1675,21 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
 
     private fun forceStopApp(app: DockApp) {
         val pkg = app.packageName
-        if (activityManagerWrapper != null) {
-            forceStoppedAt[pkg] = System.currentTimeMillis()
-            app.tasks.forEach { task ->
-                if (task.id != -1) runCatching { activityManagerWrapper?.removeTask(task.id) }
+        // Shizuku may have been stopped by a reboot after DockService was created;
+        // always ping the binder again and fall back to App-info automation if it is dead.
+        if (activityManagerWrapper != null && DeviceUtils.hasShizukuPermission()) {
+            val removed = app.tasks.mapNotNull { task ->
+                if (task.id == -1) null
+                else runCatching { activityManagerWrapper?.removeTask(task.id) == true }.getOrDefault(false)
+            }.any { it }
+            if (removed) {
+                forceStoppedAt[pkg] = System.currentTimeMillis()
+                runCatching { activityManager.killBackgroundProcesses(pkg) }
+                Toast.makeText(context, getString(R.string.app_stopped, app.name), Toast.LENGTH_SHORT).show()
+                tasks.removeAll { it.packageName == pkg }
+                updateRunningTasks(true)
+                return
             }
-            runCatching { activityManager.killBackgroundProcesses(pkg) }
-            Toast.makeText(context, getString(R.string.app_stopped, app.name), Toast.LENGTH_SHORT).show()
-            tasks.removeAll { it.packageName == pkg }
-            updateRunningTasks(true)
-            return
         }
         if (pendingStopPkg != null) return
         // Use the system app-details Force Stop button (the same control the user
